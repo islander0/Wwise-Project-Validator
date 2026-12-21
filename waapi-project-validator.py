@@ -1,5 +1,6 @@
 from waapi import WaapiClient, CannotConnectToWaapiException
 from pathlib import Path
+from configparser import ConfigParser
 import re, csv, json, sys, os
 
 VALIDATOR_VERSION: str = "1.2"
@@ -19,6 +20,14 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 # Move to a .cfg file later
+
+config_file = 'settings.cfg'
+config = ConfigParser()
+
+print(config.sections())
+
+sys.exit(0)
+
 settingFlag = {
     "oldVersion": False,
     "checkingInclusion": False,
