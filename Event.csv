@@ -1,0 +1,2 @@
+rule,severity,name,type,path,id,fix
+empty-event,Error,emptyEvent,Event,\Events\Default Work Unit\emptyEvent,{0AFDFC59-D7DA-47B5-ABFE-B1E5FBBD15DB},"Add an Action to the Event, or delete it if it is unused."
