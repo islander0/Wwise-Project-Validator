@@ -2,12 +2,12 @@ from waapi import WaapiClient, CannotConnectToWaapiException
 from pathlib import Path
 import re, csv, json, sys, os
 
-VERSION: str = "1.2"
+VALIDATOR_VERSION: str = "1.2"
 BASE_DIR: str = Path(__file__).resolve().parent
 WORKUNITLIST_FILE: str = BASE_DIR / "workUnitList.json"
 DEFAULT_WORKUNIT: list[str] = ['"\\Containers\\Default Work Unit"']
-# DEFAULT_FLAGS = Path to some yaml file
 
+# CLI colors
 RED = "\033[31m"
 GREEN = "\033[32m"
 YELLOW = "\033[33m"
@@ -18,6 +18,7 @@ UNDERLINE = "\033[4m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
 
+# Move to a .cfg file later
 settingFlag = {
     "oldVersion": False,
     "checkingInclusion": False,
@@ -26,6 +27,18 @@ settingFlag = {
     "checkingMainBus": True,
     "checkingNoAttenuation": True
 }
+
+# Get Wwise version
+try:
+    with WaapiClient() as client:
+        WWISE_YEAR: int = client.call("ak.wwise.core.getInfo")['version']['year']
+        settingFlag["oldVersion"] = WWISE_YEAR < 2025
+except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as e:
+    print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
+    sys.exit(1)
+
+print(settingFlag["oldVersion"])
+sys.exit(0)
 
 def saveWorkUnit(workUnitList: list[str]) -> None:
     with WORKUNITLIST_FILE.open("w", encoding="utf-8") as f:
@@ -380,7 +393,7 @@ def acceptInput() -> None:
 
 print(f"""{BOLD}{BLUE}
 ┌--------------------------------┐
-| WAAPI Project Validator (v{VERSION}) |
+| WAAPI Project Validator (v{VALIDATOR_VERSION}) |
 └--------------------------------┘{RESET}""")
 
 acceptInput()
