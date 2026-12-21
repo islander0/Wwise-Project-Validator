@@ -37,9 +37,6 @@ except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as 
     print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
     sys.exit(1)
 
-print(settingFlag["oldVersion"])
-sys.exit(0)
-
 def saveWorkUnit(workUnitList: list[str]) -> None:
     with WORKUNITLIST_FILE.open("w", encoding="utf-8") as f:
         json.dump(workUnitList, f, indent=4, ensure_ascii=False)
