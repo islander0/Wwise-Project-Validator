@@ -1,6 +1,9 @@
 # Generated reports
 validator_report.csv
 
+# Settings
+config.ini
+
 # Python
 __pycache__/
 *.pyc

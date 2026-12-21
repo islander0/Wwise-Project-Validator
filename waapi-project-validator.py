@@ -3,12 +3,12 @@ from pathlib import Path
 from configparser import ConfigParser
 import re, csv, json, sys, os
 
-VALIDATOR_VERSION: str = "1.2"
+VALIDATOR_VERSION: str = "1.3"
 BASE_DIR: str = Path(__file__).resolve().parent
-WORKUNITLIST_FILE: str = BASE_DIR / "workUnitList.json"
+work_unit_list_: str = BASE_DIR / "work_unit_list.json"
 DEFAULT_WORKUNIT: list[str] = ['"\\Containers\\Default Work Unit"']
 
-# CLI colors
+# CLI colors:
 RED = "\033[31m"
 GREEN = "\033[32m"
 YELLOW = "\033[33m"
@@ -19,68 +19,62 @@ UNDERLINE = "\033[4m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
 
-# Move to a .cfg file later
+# Create config.ini if it's not here
+if not Path("config.ini").is_file():
+    p = Path("config.ini")
+    p.write_text("[wwise_info]\n" \
+    "year = 2000\n" \
+    "\n"
+    "[validation_settings]\n" \
+    "checking_inclusion = False\n" \
+    "checking_empty_events = True\n" \
+    "checking_spaces_in_names = True\n" \
+    "checking_main_bus = True\n" \
+    "checking_no_attenuation = True", encoding="utf-8")
 
-config_file = 'settings.cfg'
 config = ConfigParser()
+config.read('config.ini')
 
-print(config.sections())
-
-sys.exit(0)
-
-settingFlag = {
-    "oldVersion": False,
-    "checkingInclusion": False,
-    "checkingEmptyEvents": True,
-    "checkingSpacesInNames": True,
-    "checkingMainBus": True,
-    "checkingNoAttenuation": True
-}
-
-# Get Wwise version
+# Get Wwise version year.
 try:
     with WaapiClient() as client:
-        WWISE_YEAR: int = client.call("ak.wwise.core.getInfo")['version']['year']
-        settingFlag["oldVersion"] = WWISE_YEAR < 2025
+        config.set('wwise_info', 'year', str(client.call("ak.wwise.core.getInfo")['version']['year']))
+        with open('config.ini', 'w') as configfile:
+            config.write(configfile)
 except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as e:
     print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
     sys.exit(1)
 
-def saveWorkUnit(workUnitList: list[str]) -> None:
-    with WORKUNITLIST_FILE.open("w", encoding="utf-8") as f:
-        json.dump(workUnitList, f, indent=4, ensure_ascii=False)
+def save_work_unit(work_unit_list: list[str]) -> None:
+    with work_unit_list_.open("w", encoding="utf-8") as f:
+        json.dump(work_unit_list, f, indent=4, ensure_ascii=False)
 
-def loadWorkUnit() -> list[str]:
-    if not WORKUNITLIST_FILE.exists():
+def load_work_unit() -> list[str]:
+    if not work_unit_list_.exists():
         try:
-            saveWorkUnit(DEFAULT_WORKUNIT)
+            save_work_unit(DEFAULT_WORKUNIT)
         except PermissionError:
-            print(f"Cannot write {WORKUNITLIST_FILE}. Move the validator to a folder you can write to.", file=sys.stderr)
+            print(f"Cannot write {work_unit_list_}. Move the validator to a folder you can write to.", file=sys.stderr)
             sys.exit(1)
         return DEFAULT_WORKUNIT.copy()
 
-    with WORKUNITLIST_FILE.open(encoding="utf-8") as f:
+    with work_unit_list_.open(encoding="utf-8") as f:
         return json.load(f)
 
-workUnitList = loadWorkUnit()
+work_unit_list = load_work_unit()
 
-def checkEmptyContainer() -> None:
-    if workUnitList == []:
+def check_empty_container() -> None:
+    if work_unit_list == []:
         input(f"\n{RESET}There are currently no {YELLOW}Work Units{RESET} inside the list. Press enter to continue: ")
-        acceptInput()
+        accept_input()
 
-def workUnitQuery() -> str:
+def work_unit_query() -> str:
+    return ', '.join(work_unit_list)
 
-    query = ', '.join(workUnitList)
-    print(query)
-
-    input("DEBUG: enter to continue")
-    return ', '.join(workUnitList)
-
-def validateProject() -> None:
-    checkEmptyContainer()
+def validate_project() -> None:
+    check_empty_container()
     
-    def makeFinding(rule, severity, obj, fix) -> dict:
+    def make_finding(rule, severity, obj, fix) -> dict:
         finding = {
             "rule": rule,
             "severity": severity,
@@ -93,59 +87,59 @@ def validateProject() -> None:
 
         return finding
 
-    def checkEmptyEvents(client) -> list[str]:
+    def check_empty_events(client) -> list[str]:
         findings = []
-        if settingFlag["checkingInclusion"]: args = {'waql': r'$ from type event where childrenCount = 0'}
+        if config.getboolean("validation_settings", "checking_inclusion"): args = {'waql': r'$ from type event where childrenCount = 0'}
         else: args = {'waql': r'$ from type event where childrenCount = 0 and Inclusion = true'}
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
         for obj in result["return"]:
-            findings.append(makeFinding(
+            findings.append(make_finding(
                 "empty-event", "Error", obj,
                 "Add an Action to the Event, or delete it if it is unused."))
 
         return findings
 
-    def checkSpacesInNames(client) -> list[str]:
+    def check_spaces_in_names(client) -> list[str]:
         findings = []
-        if settingFlag["checkingInclusion"]: args = {'waql': f'$ {workUnitQuery()} select descendants'}
-        else: args = {'waql': f'$ {workUnitQuery()} select descendants where Inclusion = true'}
+        if config.getboolean("validation_settings", "checking_inclusion"): args = {'waql': f'$ {work_unit_query()} select descendants'}
+        else: args = {'waql': f'$ {work_unit_query()} select descendants where Inclusion = true'}
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
         for obj in result["return"]:
             if re.search(r"\s", obj["name"]):
-                findings.append(makeFinding(
+                findings.append(make_finding(
                     "space-in-name", "Warning", obj,
                     "Rename the object with _, -, or another symbol to remove the space."))
         
         return findings
 
-    def checkMainBus(client) -> list[str]:
+    def check_main_bus(client) -> list[str]:
         findings = []
-        if settingFlag["checkingInclusion"]: args = {'waql': f'$ {workUnitQuery()} select descendants where type != "AudioFileSource" and type != "Folder" and outputBus = "Bus:Main Bus"'}
-        else: args = {'waql': f'$ {workUnitQuery()} select descendants where type != "AudioFileSource" and type != "Folder" and outputBus = "Bus:Main Bus" and Inclusion = true'}
+        if config.getboolean("validation_settings", "checking_inclusion"): args = {'waql': f'$ {work_unit_query()} select descendants where type != "AudioFileSource" and type != "Folder" and outputBus = "Bus:Main Bus"'}
+        else: args = {'waql': f'$ {work_unit_query()} select descendants where type != "AudioFileSource" and type != "Folder" and outputBus = "Bus:Main Bus" and Inclusion = true'}
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
         for obj in result["return"]:
-            findings.append(makeFinding(
+            findings.append(make_finding(
                 "main-bus", "Warning", obj,
                 "Manually assign a bus to the object."))
             
         return findings
 
-    def checkNoAttenuation(client) -> list[str]:
+    def check_no_attenuation(client) -> list[str]:
         findings = []
-        if settingFlag["checkingInclusion"]: args = {'waql': f'$ {workUnitQuery()} select descendants where ListenerRelativeRouting = true and Attenuation = "No Attenuation"'}
-        else: args = {'waql': f'$ {workUnitQuery()} select descendants where ListenerRelativeRouting = true and Attenuation = "No Attenuation" and Inclusion = true'}
+        if config.getboolean("validation_settings", "checking_inclusion"): args = {'waql': f'$ {work_unit_query()} select descendants where ListenerRelativeRouting = true and Attenuation = "No Attenuation"'}
+        else: args = {'waql': f'$ {work_unit_query()} select descendants where ListenerRelativeRouting = true and Attenuation = "No Attenuation" and Inclusion = true'}
         options = {'return': ['name', 'type', 'path', 'id', '3DSpatialization']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
         for obj in result["return"]:
             if obj.get("3DSpatialization") in (1, 2):
-                findings.append(makeFinding(
+                findings.append(make_finding(
                     "no-attenuation", "Warning", obj,
                     "Assign an Attenuation ShareSet or set 3D Spatialization to None."))
                 
@@ -171,41 +165,40 @@ def validateProject() -> None:
         with WaapiClient() as client:
             findings = []
 
-            # for flag in settingFlag in range(1):
-            #     print(settingFlag[flag])
-            if settingFlag["checkingEmptyEvents"]:
-                findings += checkEmptyEvents(client)
-            if settingFlag["checkingSpacesInNames"]:
-                findings += checkSpacesInNames(client)
-            if settingFlag["checkingMainBus"]:
-                findings += checkMainBus(client)
-            if settingFlag["checkingNoAttenuation"]:
-                findings += checkNoAttenuation(client)
+            if config.getboolean("validation_settings", "checking_empty_events"):
+                findings += check_empty_events(client)
+            if config.getboolean("validation_settings", "checking_spaces_in_names"):
+                findings += check_spaces_in_names(client)
+            if config.getboolean("validation_settings", "checking_main_bus"):
+                findings += check_main_bus(client)
+            if config.getboolean("validation_settings", "checking_no_attenuation"):
+                findings += check_no_attenuation(client)
+
     except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as e:
         print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
-        acceptInput()
+        accept_input()
     except TypeError:
         input(f"\n{RESET}Please update the {YELLOW}Work Unit{RESET} list to reflect your Wwise project's and try again: ")
-        acceptInput()
+        accept_input()
     
-    reportName = input(f"{RESET}\nInsert report file name (entering nothing defaults to 'validator_report'): ")
+    report_name = input(f"{RESET}\nInsert report file name (entering nothing defaults to 'validator_report'): ")
 
-    if reportName == "":
-        reportName = "validator_report.csv"
+    if report_name == "":
+        report_name = "validator_report.csv"
     else:
-        reportName = f"{reportName}.csv"
+        report_name = f"{report_name}.csv"
     
-    scriptDir = os.path.dirname(os.path.abspath(__file__))
-    csvPath = os.path.join(scriptDir, reportName)
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    csv_path = os.path.join(script_dir, report_name)
 
     try:
-        writeCsv(findings, csvPath)
+        writeCsv(findings, csv_path)
     except PermissionError as e:
-        print(f"{RED}\n{e}{RESET}, cannot write {csvPath}. Close it if it is open in Excel, then run again.")
-        acceptInput()
+        print(f"{RED}\n{e}{RESET}, cannot write {csv_path}. Close it if it is open in Excel, then run again.")
+        accept_input()
     except OSError as e:
         print(f"{RED}\n{e}{RESET}, if on Windows, a file can't contain these characters: \\ / : * ? \" < > |")
-        acceptInput()
+        accept_input()
 
     # Count errors (warnings don't count)
     errors = 0
@@ -213,166 +206,151 @@ def validateProject() -> None:
 
     if not len(findings):
         print("\nThe selected object(s) contain(s) no findings.")
-        acceptInput()
+        accept_input()
     
-    print(f"\n{len(findings)} finding(s), of which {errors} are errors written to {csvPath}")
+    print(f"\n{len(findings)} finding(s), of which {errors} are errors written to {csv_path}")
 
-def displayWorkUnits() -> None:
-    workUnitList = loadWorkUnit()
-    checkEmptyContainer()
+def display_work_unit_list() -> None:
+    work_unit_list = load_work_unit()
+    check_empty_container()
 
     print(f"\n{RESET}Your {YELLOW}Work Units{RESET}:")
 
-    for workUnit in workUnitList:
-        workUnit = workUnit.strip(r'"')
-        print(f"\t- {YELLOW}{workUnit}{RESET}")
+    for work_unit in work_unit_list:
+        work_unit = work_unit.strip(r'"')
+        print(f"\t- {YELLOW}{work_unit}{RESET}")
 
     input("\nPress enter to continue: ")
-    acceptInput()
+    accept_input()
 
-def addWorkUnitsAuto() -> None:
-    if settingFlag["oldVersion"]:
-        print("OLD VERSION") # DEBUG
-        autoWorkUnitQuery = r'$ "Actor-Mixer Hierarchy", "Interactive Music Hierarchy" select descendants where type = "WorkUnit"'
+def update_work_unit_list() -> None:
+    if int(config["wwise_info"]["year"]) < 2025:
+        autoWork_unit_query = r'$ "Actor-Mixer Hierarchy", "Interactive Music Hierarchy" select descendants where type = "WorkUnit"'
     else:
-        print("NEW VERSION") # DEBUG6
-        autoWorkUnitQuery = r'$ "\Containers" select descendants where type = "WorkUnit"'
+        autoWork_unit_query = r'$ "\Containers" select descendants where type = "WorkUnit"'
     
     try:
         with WaapiClient() as client:
-            result = client.call("ak.wwise.core.object.get", {'waql': f"{autoWorkUnitQuery}"}, options={'return': ['path']})
+            result = client.call("ak.wwise.core.object.get", {'waql': f"{autoWork_unit_query}"}, options={'return': ['path']})
     except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as e:
         print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
-        acceptInput()
+        accept_input()
 
     if not result:
         input("\nNo Work Units detected. Press enter to continue: ")
-        acceptInput()
+        accept_input()
 
-    workUnitList[:] = [f'"{obj["path"]}"' for obj in result["return"]]
-    saveWorkUnit(workUnitList)
-    print(f"\n{GREEN}{len(workUnitList)} {YELLOW}Work Unit(s){RESET} added.")
-    acceptInput()
+    work_unit_list[:] = [f'"{obj["path"]}"' for obj in result["return"]]
+    save_work_unit(work_unit_list)
+    print(f"\n{GREEN}{len(work_unit_list)} {YELLOW}Work Unit(s){RESET} are in the list.")
+    accept_input()
 
-def addWorkUnitsManual() -> None:
-    isDuplicate: bool = False
-
-    newWorkUnit: str = str(input(f'\n{RESET}Type the name of the {YELLOW}Work Unit{RESET} you want to add (type nothing to go back to the menu):{YELLOW}\n\\Containers\\'))
-
-    if newWorkUnit == "":
-        newWorkUnit = None
-        acceptInput()
-
-    newWorkUnit = rf'"\Containers\{newWorkUnit}"'
-
-    isDuplicate = newWorkUnit in workUnitList
-
-    if isDuplicate:
-        print(f'\n{YELLOW}{newWorkUnit}{RESET} already exists, please choose another name.')
-        newWorkUnit = None
-        addWorkUnitsManual()
+def remove_work_units() -> None:
+    check_empty_container()
+    if int(config["wwise_info"]["year"]) < 2025:
+        print(f"\n{RESET}In which hierarchy is the {YELLOW}Work Unit{RESET} in?\n\t{GREEN}1{RESET} = {YELLOW}Actor-Mixer Hierarchy\n\t{GREEN}2{RESET} = {YELLOW}Interactive Music Hierarchy{RESET}")
+        
+        hierarchy = input()
+        if int(hierarchy) == 1:
+            query_root = "\\Actor-Mixer Hierarchy\\"
+        elif int(hierarchy) == 2:
+            query_root = "\\Interactive Music Hierarchy\\"
+        else:
+            remove_work_units()
     else:
-        workUnitList.append(newWorkUnit)
-        print(f"\n{YELLOW}{newWorkUnit}{RESET} has been added to the list of Work Units")
-        saveWorkUnit(workUnitList)
-        newWorkUnit = None
-        main(option = acceptInput())
-
-def removeWorkUnits() -> None:
-    checkEmptyContainer()
-    delWorkUnit: str = str(input(f"\nType the name of the {YELLOW}Work Unit{RESET} you want to delete (type nothing to go back to the menu, type '{RED}*{RESET}' to clear the list):{YELLOW}\n\\Containers\\{RESET}"))
+        query_root = "\\Containers\\"
+    del_work_unit = str(input(f"\n{RESET}Type the name of the {YELLOW}Work Unit{RESET} you want to remove from the list (type nothing to go back to the menu, type '{RED}*{RESET}' to clear the list):{YELLOW}\n{query_root}{RESET}"))
     
-    if delWorkUnit == "":
-        delWorkUnit = None
-        main(option = acceptInput())
-    elif delWorkUnit == "*":
-        workUnitList.clear()
-        saveWorkUnit(workUnitList)
+    if del_work_unit == "":
+        del_work_unit = None
+        main(option = accept_input())
+    elif del_work_unit == "*":
+        work_unit_list.clear()
+        save_work_unit(work_unit_list)
         print(f"\n{YELLOW}Work Unit{RESET} list cleared.")
-        acceptInput()
+        accept_input()
 
-    delWorkUnit = '"\\Containers\\' + delWorkUnit + '"'
+    del_work_unit = '"' + f'{query_root}{del_work_unit}' + '"'
 
-    for workUnit in workUnitList:
-        if delWorkUnit == workUnit:
-            workUnitList.remove(delWorkUnit)
-            print(f"\n{YELLOW}{delWorkUnit}{RESET} has been removed from the list of Work Units")
-            saveWorkUnit(workUnitList)
-            delWorkUnit = None
-            main(option = acceptInput())
+    for work_unit in work_unit_list:
+        if del_work_unit == work_unit:
+            work_unit_list.remove(del_work_unit)
+            print(f"\n{YELLOW}{del_work_unit}{RESET} has been removed from the list of Work Units")
+            save_work_unit(work_unit_list)
+            del_work_unit = None
+            main(option = accept_input())
 
-    print(f"\n{YELLOW}{delWorkUnit}{RESET} does not exist.")
-    removeWorkUnits()
+    print(f"\n{YELLOW}{del_work_unit}{RESET} does not exist.")
+    remove_work_units()
 
-def displaySettings() -> None:
+def display_settings() -> None:
     print(f"""\n{BOLD}{RESET}Settings:
-        {GREEN}1{RESET} = Search inside {YELLOW}'\\Actor-Mixer Hierarchy'{RESET} and {YELLOW}'\\Interactive Music Hierarchy'{RESET} instead of {YELLOW}'\\Containers'{RESET}: {settingFlag["oldVersion"]}
-        {GREEN}2{RESET} = Include project's {YELLOW}unchecked objects{RESET} in query: {settingFlag["checkingInclusion"]}
-        {GREEN}3{RESET} = Check for empty {YELLOW}Events{RESET}: {settingFlag["checkingEmptyEvents"]}
-        {GREEN}4{RESET} = Check for spaces in {YELLOW}object{RESET} names: {settingFlag["checkingSpacesInNames"]}
-        {GREEN}5{RESET} = Check for {YELLOW}objects{RESET} routed directly to {YELLOW}Main Bus{RESET}: {settingFlag["checkingMainBus"]}
-        {GREEN}6{RESET} = Check for missing {YELLOW}Attenuations{RESET}: {settingFlag["checkingNoAttenuation"]}""")
+        {GREEN}1{RESET} = Include project's {YELLOW}unchecked objects{RESET} in query: {config.getboolean('validation_settings', 'checking_inclusion')}
+        {GREEN}2{RESET} = Check for empty {YELLOW}Events{RESET}: {config.getboolean('validation_settings', 'checking_empty_events')}
+        {GREEN}3{RESET} = Check for spaces in {YELLOW}object{RESET} names: {config.getboolean('validation_settings', 'checking_spaces_in_names')}
+        {GREEN}4{RESET} = Check for {YELLOW}objects{RESET} routed directly to {YELLOW}Main Bus{RESET}: {config.getboolean('validation_settings', 'checking_main_bus')}
+        {GREEN}5{RESET} = Check for missing {YELLOW}Attenuations{RESET}: {config.getboolean('validation_settings', 'checking_no_attenuation')}""")
     
     try:
-        setting = input("\nType an number to change query flags (enter nothing to cancel): ")
+        setting = input("\nType an number to change query flags (enter nothing to return): ")
         if setting == "":
-            acceptInput()
+            accept_input()
         setting = int(setting)
     except ValueError:
-        input("\nWrong kind of input, please try again.")
-        displaySettings()
+        print(f"\n{RED}Error:{RESET} Wrong kind of input, please try again.")
+        display_settings()
 
     if setting <= 0:
-        input(f"\n{RED}Error:{RESET} integer is too small, please press enter and try again: ")
-        displaySettings()
-    elif setting > 7:
-        input(f"\n{RED}Error:{RESET} integer is too big, please press enter and try again: ")
-        displaySettings()
+        print(f"\n{RED}Error:{RESET} integer is too small, please press enter and try again: ")
+        display_settings()
+    elif setting > 5:
+        print(f"\n{RED}Error:{RESET} integer is too big, please press enter and try again: ")
+        display_settings()
 
     match setting:
         case 1:
-            settingFlag["oldVersion"] = not settingFlag["oldVersion"]
+            changed_setting = 'checking_inclusion'
         case 2:
-            settingFlag["checkingInclusion"] = not settingFlag["checkingInclusion"]
+            changed_setting = 'checking_empty_events'
         case 3:
-            settingFlag["checkingEmptyEvents"] = not settingFlag["checkingEmptyEvents"]
+            changed_setting = 'checking_spaces_in_names'
         case 4:
-            settingFlag["checkingSpacesInNames"] = not settingFlag["checkingSpacesInNames"]
+            changed_setting = 'checking_main_bus'
         case 5:
-            settingFlag["checkingMainBus"] = not settingFlag["checkingMainBus"]
-        case 6:
-            settingFlag["checkingNoAttenuation"] = not settingFlag["checkingNoAttenuation"]
-        case _: displaySettings()
-
-    displaySettings()
+            changed_setting = 'checking_no_attenuation'
+        case _:
+            display_settings()
+    config.set('validation_settings', changed_setting, str(not config.getboolean('validation_settings', changed_setting)))
+    with open('config.ini', 'w') as configfile:
+        config.write(configfile)
+    
+    display_settings()
 
 def main(option) -> None:
     match option:
-        case 1: validateProject()
-        case 2: displayWorkUnits()
-        case 3: addWorkUnitsAuto()
-        case 4: addWorkUnitsManual()
-        case 5: removeWorkUnits()
-        case 6: displaySettings()
-        case 7:
+        case 1: validate_project()
+        case 2: display_work_unit_list()
+        case 3: update_work_unit_list()
+        case 4: remove_work_units()
+        case 5: display_settings()
+        case 6:
             print(f"\n{RESET}Goodbye.\n")
             sys.exit(0)
-        case _: acceptInput()
+        case _: accept_input()
 
 def validatorMenu() -> int:
     print(f"""\n{RESET}{BOLD}Please select an option:{RESET}
     {GREEN}1{RESET} = Validate current project
-    {GREEN}2{RESET} = Display {YELLOW}Work Units{RESET}
-    {GREEN}3{RESET} = Add {YELLOW}Work Units{RESET} to the list (automatic)
-    {GREEN}4{RESET} = Add {YELLOW}Work Units{RESET} to the list (manual)
-    {GREEN}5{RESET} = Remove {YELLOW}Work Units{RESET} from the list (manual)
-    {GREEN}6{RESET} = Settings
-    {GREEN}7{RESET} = {RED}Exit{RESET} 
+    {GREEN}2{RESET} = Display the {YELLOW}Work Unit{RESET} list
+    {GREEN}3{RESET} = Update the {YELLOW}Work Unit{RESET} list
+    {GREEN}4{RESET} = Remove {YELLOW}Work Units{RESET} from the list (manual)
+    {GREEN}5{RESET} = Settings
+    {GREEN}6{RESET} = {RED}Exit{RESET} 
     """)
 
-    return input(f"Please type in an integer from {GREEN}1{RESET} to {GREEN}7{RESET}:{GREEN} ")
+    return input(f"Please type in an integer from {GREEN}1{RESET} to {GREEN}6{RESET}:{GREEN} ")
 
-def acceptInput() -> None:
+def accept_input() -> None:
     while True:
         option = 0
 
@@ -382,7 +360,7 @@ def acceptInput() -> None:
             if option <= 0:
                 input(f"\n{RED}Error:{RESET} integer is too small, please press enter and try again: ")
                 continue
-            elif option > 7:
+            elif option > 6:
                 input(f"\n{RED}Error:{RESET} integer is too big, please press enter and try again: ")
                 continue
 
@@ -402,4 +380,5 @@ print(f"""{BOLD}{BLUE}
 | WAAPI Project Validator (v{VALIDATOR_VERSION}) |
 └--------------------------------┘{RESET}""")
 
-acceptInput()
+update_work_unit_list()
+
