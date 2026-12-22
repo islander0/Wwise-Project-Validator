@@ -4,6 +4,9 @@ validator_report.csv
 # Settings
 config.ini
 
+# Subfolders
+reports/
+
 # Python
 __pycache__/
 *.pyc

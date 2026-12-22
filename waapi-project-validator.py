@@ -5,7 +5,7 @@ import re, csv, json, sys, os
 
 VALIDATOR_VERSION: str = "1.3"
 BASE_DIR: str = Path(__file__).resolve().parent
-work_unit_list_: str = BASE_DIR / "work_unit_list.json"
+WORK_UNIT_LIST: str = BASE_DIR / "work_unit_list.json"
 DEFAULT_WORKUNIT: list[str] = ['"\\Containers\\Default Work Unit"']
 
 # CLI colors:
@@ -16,7 +16,6 @@ BLUE = "\033[36m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
 
-# Create config.ini if it's not here
 if not Path("config.ini").is_file():
     p = Path("config.ini")
     p.write_text("[wwise_info]\n" \
@@ -48,19 +47,19 @@ else:
     DEFAULT_BUS_NAME = "Main Audio Bus"
 
 def save_work_unit(work_unit_list: list[str]) -> None:
-    with work_unit_list_.open("w", encoding="utf-8") as f:
+    with WORK_UNIT_LIST.open("w", encoding="utf-8") as f:
         json.dump(work_unit_list, f, indent=4, ensure_ascii=False)
 
 def load_work_unit() -> list[str]:
-    if not work_unit_list_.exists():
+    if not WORK_UNIT_LIST.exists():
         try:
             save_work_unit(DEFAULT_WORKUNIT)
         except PermissionError:
-            print(f"Cannot write {work_unit_list_}. Move the validator to a folder you can write to.", file=sys.stderr)
+            print(f"Cannot write {WORK_UNIT_LIST}. Move the validator to a folder you can write to.", file=sys.stderr)
             sys.exit(1)
         return DEFAULT_WORKUNIT.copy()
 
-    with work_unit_list_.open(encoding="utf-8") as f:
+    with WORK_UNIT_LIST.open(encoding="utf-8") as f:
         return json.load(f)
 
 work_unit_list = load_work_unit()
@@ -170,14 +169,14 @@ def validate_project() -> None:
                     "Assign an Attenuation ShareSet or set 3D Spatialization to None."))
         return findings
 
-    def checkLongOpus(client) -> list[str]:
+    def check_long_opus(client) -> list[str]:
         '''check each SFX that has the Opus conversion with length >= 200 ms'''
         ...
 
-    def checkLongKill(client) -> list[str]:
+    def check_long_kill(client) -> list[str]:
         ...
 
-    def writeCsv(findings, filename) -> None:
+    def write_csv(findings, filename) -> None:
         columns = ["rule", "severity", "name", "type", "path", "id", "fix"]
 
         with open(filename, "w", newline="", encoding="utf-8") as f:
@@ -198,7 +197,6 @@ def validate_project() -> None:
                 findings += check_main_bus(client)
             if config.getboolean("validation_settings", "checking_no_attenuation"):
                 findings += check_no_attenuation(client)
-
                 
     except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as e:
         print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
@@ -214,11 +212,13 @@ def validate_project() -> None:
     else:
         report_name = f"{report_name}.csv"
     
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    csv_path = os.path.join(script_dir, report_name)
+    script_dir = os.path.dirname("\\reports")
+    print(script_dir)
+
+    sys.exit(0)
 
     try:
-        writeCsv(findings, csv_path)
+        write_csv(findings, os.path.join(script_dir, report_name))
     except PermissionError as e:
         print(f"{RED}\n{e}{RESET}, cannot write {csv_path}. Close it if it is open in Excel, then run again.")
         accept_input()
@@ -407,4 +407,3 @@ print(f"""{BOLD}{BLUE}
 └--------------------------------┘{RESET}""")
 
 update_work_unit_list()
-
