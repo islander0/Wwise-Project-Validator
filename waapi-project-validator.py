@@ -13,9 +13,6 @@ RED = "\033[31m"
 GREEN = "\033[32m"
 YELLOW = "\033[33m"
 BLUE = "\033[36m"
-TEST = "\033[5m"
-PURPLE = "\033[35m"
-UNDERLINE = "\033[4m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
 
@@ -44,6 +41,11 @@ try:
 except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as e:
     print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
     sys.exit(1)
+
+if int(config["wwise_info"]["year"]) < 2025:
+    DEFAULT_BUS_NAME = "Master Audio Bus"
+else:
+    DEFAULT_BUS_NAME = "Main Audio Bus"
 
 def save_work_unit(work_unit_list: list[str]) -> None:
     with work_unit_list_.open("w", encoding="utf-8") as f:
@@ -89,8 +91,11 @@ def validate_project() -> None:
 
     def check_empty_events(client) -> list[str]:
         findings = []
-        if config.getboolean("validation_settings", "checking_inclusion"): args = {'waql': r'$ from type event where childrenCount = 0'}
-        else: args = {'waql': r'$ from type event where childrenCount = 0 and Inclusion = true'}
+        inclusion_flag = ""
+        if config.getboolean("validation_settings", "checking_inclusion"):
+            inclusion_flag = " and Inclusion = true"
+        args = {'waql': fr'$ from type event where childrenCount = 0{inclusion_flag}'}
+
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
@@ -98,55 +103,75 @@ def validate_project() -> None:
             findings.append(make_finding(
                 "empty-event", "Error", obj,
                 "Add an Action to the Event, or delete it if it is unused."))
-
         return findings
 
     def check_spaces_in_names(client) -> list[str]:
         findings = []
-        if config.getboolean("validation_settings", "checking_inclusion"): args = {'waql': f'$ {work_unit_query()} select descendants'}
-        else: args = {'waql': f'$ {work_unit_query()} select descendants where Inclusion = true'}
+        inclusion_flag = ""
+        if config.getboolean("validation_settings", "checking_inclusion"):
+            inclusion_flag = " where Inclusion = true"
+        args = {'waql': f'$ {work_unit_query()} select descendants{inclusion_flag}'}
+
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
+        prev_path = ""
         for obj in result["return"]:
+            if obj["path"] == prev_path or obj["type"] == "WorkUnit":
+                continue
+            prev_path = obj["path"]
+
             if re.search(r"\s", obj["name"]):
                 findings.append(make_finding(
                     "space-in-name", "Warning", obj,
                     "Rename the object with _, -, or another symbol to remove the space."))
-        
         return findings
 
     def check_main_bus(client) -> list[str]:
         findings = []
-        if config.getboolean("validation_settings", "checking_inclusion"): args = {'waql': f'$ {work_unit_query()} select descendants where type != "AudioFileSource" and type != "Folder" and outputBus = "Bus:Main Bus"'}
-        else: args = {'waql': f'$ {work_unit_query()} select descendants where type != "AudioFileSource" and type != "Folder" and outputBus = "Bus:Main Bus" and Inclusion = true'}
+        inclusion_flag = ""
+        if config.getboolean("validation_settings", "checking_inclusion"):
+            inclusion_flag = " and Inclusion = true"
+        args = {'waql': f'$ {work_unit_query()} select descendants where type != "AudioFileSource" and type != "Folder" and outputBus = "Bus:{DEFAULT_BUS_NAME}"{inclusion_flag}'}
+
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
+        prev_path = ""
         for obj in result["return"]:
+            if obj["path"] == prev_path:
+                continue
+            prev_path = obj["path"]
+
             findings.append(make_finding(
                 "main-bus", "Warning", obj,
                 "Manually assign a bus to the object."))
-            
         return findings
 
     def check_no_attenuation(client) -> list[str]:
         findings = []
-        if config.getboolean("validation_settings", "checking_inclusion"): args = {'waql': f'$ {work_unit_query()} select descendants where ListenerRelativeRouting = true and Attenuation = "No Attenuation"'}
-        else: args = {'waql': f'$ {work_unit_query()} select descendants where ListenerRelativeRouting = true and Attenuation = "No Attenuation" and Inclusion = true'}
+        inclusion_flag = ""
+        if config.getboolean("validation_settings", "checking_inclusion"):
+            inclusion_flag = " and Inclusion = true"
+        args = {'waql': f'$ {work_unit_query()} select descendants where ListenerRelativeRouting = true and Attenuation = "No Attenuation"{inclusion_flag}'}
+
         options = {'return': ['name', 'type', 'path', 'id', '3DSpatialization']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
+        prev_path = ""
         for obj in result["return"]:
+            if obj["path"] == prev_path:
+                continue
+            prev_path = obj["path"]
+            
             if obj.get("3DSpatialization") in (1, 2):
                 findings.append(make_finding(
                     "no-attenuation", "Warning", obj,
                     "Assign an Attenuation ShareSet or set 3D Spatialization to None."))
-                
         return findings
 
     def checkLongOpus(client) -> list[str]:
-        #check each SFX that has the Opus conversion with length >= 200 ms
+        '''check each SFX that has the Opus conversion with length >= 200 ms'''
         ...
 
     def checkLongKill(client) -> list[str]:
@@ -174,6 +199,7 @@ def validate_project() -> None:
             if config.getboolean("validation_settings", "checking_no_attenuation"):
                 findings += check_no_attenuation(client)
 
+                
     except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as e:
         print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
         accept_input()
