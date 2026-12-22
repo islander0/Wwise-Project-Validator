@@ -1,6 +1,5 @@
 import csv
 import json
-import os
 import re
 import sys
 from configparser import ConfigParser
@@ -9,8 +8,7 @@ from pathlib import Path
 from waapi import CannotConnectToWaapiException, WaapiClient
 
 VALIDATOR_VERSION: str = "1.3"
-BASE_DIR: str = Path(__file__).resolve().parent
-WORK_UNIT_LIST: str = BASE_DIR / "work_unit_list.json"
+WORK_UNIT_LIST: str = Path(__file__).resolve().parent / "work_unit_list.json"
 DEFAULT_WORKUNIT: list[str] = ['"\\Containers\\Default Work Unit"']
 
 # CLI colors:
@@ -47,8 +45,16 @@ try:
             "year",
             str(client.call("ak.wwise.core.getInfo")["version"]["year"]),
         )
-        with open("config.ini", "w") as configfile:
-            config.write(configfile)
+        try:
+            with open("config.ini", "w") as configfile:
+                config.write(configfile)
+        except PermissionError:
+            print(
+                f"Cannot write config.ini. Move the validator to a "
+                "folder you can write to.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 except (
     CannotConnectToWaapiException,
     ConnectionRefusedError,
@@ -74,6 +80,7 @@ elif int(config["wwise_info"]["year"]) < 2025:
 else:
     DEFAULT_BUS_NAME = "Main Audio Bus"
 
+Path("reports").mkdir(parents=True, exist_ok=True)
 
 def save_work_unit(work_unit_list: list[str]) -> None:
     with WORK_UNIT_LIST.open("w", encoding="utf-8") as f:
@@ -115,6 +122,31 @@ def work_unit_query() -> str:
 
 def validate_project() -> None:
     check_empty_container()
+
+    def create_report_name() -> None:
+        report_name = input(
+            f"{RESET}\nInsert report file name (entering nothing defaults to "
+            "'validator_report'): "
+        )
+
+        if report_name == "":
+            report_name = "validator_report.csv"
+        else:
+            report_name = f"{report_name}.csv"
+
+        for report in Path("reports").iterdir():
+            if str(report) == f"reports\\{report_name}":
+                print(f"\n{RESET}{report_name} already exists, do you want to overwrite its contents? (y/n)")
+                overwrite = input()
+                if overwrite.lower() == "n" or overwrite.lower() == "no":
+                    create_report_name()
+                elif overwrite.lower() == "y" or overwrite.lower() == "yes":
+                    return report_name
+                else:
+                    print(f"\n{RED}Error: {RESET}Please type 'y' or 'n'.")
+                    create_report_name()
+            
+        return report_name
 
     def make_finding(rule, severity, obj, fix) -> dict:
         finding = {
@@ -318,18 +350,7 @@ def validate_project() -> None:
         )
         accept_input()
 
-    report_name = input(
-        f"{RESET}\nInsert report file name (entering nothing defaults to "
-        "'validator_report'): "
-    )
-
-    if report_name == "":
-        report_name = "validator_report.csv"
-    else:
-        report_name = f"{report_name}.csv"
-
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    csv_path = os.path.join(script_dir, "validator_report.csv")
+    csv_path = Path("reports") / f"{create_report_name()}"
 
     try:
         write_csv(findings, csv_path)
