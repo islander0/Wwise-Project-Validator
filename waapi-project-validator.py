@@ -272,14 +272,18 @@ def update_work_unit_list() -> None:
 def remove_work_units() -> None:
     check_empty_container()
     if int(config["wwise_info"]["year"]) < 2025:
-        print(f"\n{RESET}In which hierarchy is the {YELLOW}Work Unit{RESET} in?\n\t{GREEN}1{RESET} = {YELLOW}Actor-Mixer Hierarchy\n\t{GREEN}2{RESET} = {YELLOW}Interactive Music Hierarchy{RESET}")
+        hierarchy = input(f"\n{RESET}In which hierarchy is the {YELLOW}Work Unit{RESET} in?\n\t{GREEN}1{RESET} = {YELLOW}Actor-Mixer Hierarchy\n\t{GREEN}2{RESET} = {YELLOW}Interactive Music Hierarchy{RESET}\n\n")
 
-        hierarchy = input()
-        if int(hierarchy) == 1:
-            query_root = "\\Actor-Mixer Hierarchy\\"
-        elif int(hierarchy) == 2:
-            query_root = "\\Interactive Music Hierarchy\\"
-        else:
+        try:
+            if int(hierarchy) == 1:
+                query_root = "\\Actor-Mixer Hierarchy\\"
+            elif int(hierarchy) == 2:
+                query_root = "\\Interactive Music Hierarchy\\"
+            else:
+                print(f"\n{RED}Error: {RESET}Please pick the integer 1 or 2.")
+                remove_work_units()
+        except ValueError:
+            print(f"\n{RED}Error:{RESET} Wrong type of value, please press enter and try again.")
             remove_work_units()
     else:
         query_root = "\\Containers\\"
@@ -382,10 +386,10 @@ def accept_input() -> None:
             option = int(validatorMenu())
 
             if option <= 0:
-                input(f"\n{RED}Error:{RESET} integer is too small, please press enter and try again: ")
+                print(f"\n{RED}Error:{RESET} integer is too small.")
                 continue
             elif option > 6:
-                input(f"\n{RED}Error:{RESET} integer is too big, please press enter and try again: ")
+                print(f"\n{RED}Error:{RESET} integer is too big.")
                 continue
 
             main(option)
@@ -393,7 +397,7 @@ def accept_input() -> None:
             print(f"\n{RESET}Exited through {RED}KeyboardInterrupt{RESET}.\n")
             sys.exit(0)
         except ValueError:
-            input(f"\n{RED}Error:{RESET} Wrong type of value, please press enter and try again: ")
+            print(f"\n{RED}Error:{RESET} Wrong type of value.")
             continue
         # except Exception:
         #     print("Error: Something went wrong.")
