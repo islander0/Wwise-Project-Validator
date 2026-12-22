@@ -196,7 +196,8 @@ def validate_project() -> None:
             inclusion_flag = " where Inclusion = true"
         args = {
             "waql": (
-                f"$ {work_unit_query()} select descendants"
+                f"$ {work_unit_query()} select descendants "
+                'where type != "AudioFileSource"'
                 f"{inclusion_flag}"
             )
         }
@@ -296,8 +297,39 @@ def validate_project() -> None:
         return findings
 
     def check_long_opus(client) -> list[str]:
-        """check each SFX that has the Opus conversion with length >= 200 ms"""
-        ...
+        findings = []
+        inclusion_flag = ""
+        if config.getboolean("validation_settings", "checking_inclusion"):
+            inclusion_flag = " and Inclusion = true"
+        args = {
+            "waql": (
+                f'$ {work_unit_query()} select descendants '
+                'where type = "sound" ' 
+                'and duration.min > 0.2 '
+                'and conversionFormat = "WEM Opus"'
+                f"{inclusion_flag}"
+            )
+        }
+        options = {"return": ["name", "type", "path", "id"]}
+        result = client.call(
+            "ak.wwise.core.object.get", args, options=options
+        )
+
+        prev_path = ""
+        for obj in result["return"]:
+            if obj["path"] == prev_path:
+                continue
+            prev_path = obj["path"]
+
+            findings.append(
+                make_finding(
+                    "long-opus",
+                    "Warning",
+                    obj,
+                    "Change the Conversion Settings of the Sound to something other than WEM Opus."
+                )
+            )
+        return findings
 
     def check_long_kill(client) -> list[str]:
         ...
@@ -331,6 +363,10 @@ def validate_project() -> None:
                 "validation_settings", "checking_no_attenuation"
             ):
                 findings += check_no_attenuation(client)
+            if config.getboolean(
+                "validation_settings", "checking_long_opus"
+            ):
+                findings += check_long_opus(client)
 
     except (
         CannotConnectToWaapiException,
