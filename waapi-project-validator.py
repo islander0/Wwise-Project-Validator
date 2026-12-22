@@ -41,7 +41,11 @@ except (CannotConnectToWaapiException, ConnectionRefusedError, RuntimeError) as 
     print(f"{RED}\n{e}{RESET}, please check if WAAPI is enabled in Project -> User Preferences or if another program is using its port.")
     sys.exit(1)
 
-if int(config["wwise_info"]["year"]) < 2025:
+if int(config["wwise_info"]["year"]) < 2021:
+    # WAQL (the "waql" argument of ak.wwise.core.object.get) isn't available before 2021.1 and WAAPI wasn't implemented until 2017.1.
+    print(f"\nYour version: {config["wwise_info"]["year"]}.1\nThis program is only compatible from Wwise version 2021.1.0.7575 and up. Please try again with a compatible version.")
+    sys.exit(1)
+elif int(config["wwise_info"]["year"]) < 2025:
     DEFAULT_BUS_NAME = "Master Audio Bus"
 else:
     DEFAULT_BUS_NAME = "Main Audio Bus"
@@ -94,7 +98,6 @@ def validate_project() -> None:
         if config.getboolean("validation_settings", "checking_inclusion"):
             inclusion_flag = " and Inclusion = true"
         args = {'waql': fr'$ from type event where childrenCount = 0{inclusion_flag}'}
-
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
@@ -110,7 +113,6 @@ def validate_project() -> None:
         if config.getboolean("validation_settings", "checking_inclusion"):
             inclusion_flag = " where Inclusion = true"
         args = {'waql': f'$ {work_unit_query()} select descendants{inclusion_flag}'}
-
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
@@ -132,7 +134,6 @@ def validate_project() -> None:
         if config.getboolean("validation_settings", "checking_inclusion"):
             inclusion_flag = " and Inclusion = true"
         args = {'waql': f'$ {work_unit_query()} select descendants where type != "AudioFileSource" and type != "Folder" and outputBus = "Bus:{DEFAULT_BUS_NAME}"{inclusion_flag}'}
-
         options = {'return': ['name', 'type', 'path', 'id']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
@@ -153,7 +154,6 @@ def validate_project() -> None:
         if config.getboolean("validation_settings", "checking_inclusion"):
             inclusion_flag = " and Inclusion = true"
         args = {'waql': f'$ {work_unit_query()} select descendants where ListenerRelativeRouting = true and Attenuation = "No Attenuation"{inclusion_flag}'}
-
         options = {'return': ['name', 'type', 'path', 'id', '3DSpatialization']}
         result = client.call("ak.wwise.core.object.get", args, options=options)
 
@@ -211,14 +211,12 @@ def validate_project() -> None:
         report_name = "validator_report.csv"
     else:
         report_name = f"{report_name}.csv"
-    
-    script_dir = os.path.dirname("\\reports")
-    print(script_dir)
 
-    sys.exit(0)
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    csv_path = os.path.join(script_dir, "validator_report.csv")
 
     try:
-        write_csv(findings, os.path.join(script_dir, report_name))
+        write_csv(findings, csv_path)
     except PermissionError as e:
         print(f"{RED}\n{e}{RESET}, cannot write {csv_path}. Close it if it is open in Excel, then run again.")
         accept_input()
@@ -275,7 +273,7 @@ def remove_work_units() -> None:
     check_empty_container()
     if int(config["wwise_info"]["year"]) < 2025:
         print(f"\n{RESET}In which hierarchy is the {YELLOW}Work Unit{RESET} in?\n\t{GREEN}1{RESET} = {YELLOW}Actor-Mixer Hierarchy\n\t{GREEN}2{RESET} = {YELLOW}Interactive Music Hierarchy{RESET}")
-        
+
         hierarchy = input()
         if int(hierarchy) == 1:
             query_root = "\\Actor-Mixer Hierarchy\\"

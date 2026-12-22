@@ -11,3 +11,6 @@ reports/
 __pycache__/
 *.pyc
 .venv/
+
+# Other
+TODO.txt

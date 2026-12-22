@@ -13,7 +13,7 @@ A small Python tool that connects to a running Wwise project through WAAPI and c
 
 ## Requirements
 
-- Wwise (version tested: 2025.1.11.9262)
+- Wwise (min. version: 2021.1.0.7575)
 - WAAPI enabled in Wwise (Project > User Preferences > Enable Wwise Authoring API). The tool connects to the default address, `ws://127.0.0.1:8080/waapi`
 - Python 3.15 (the version it was developed and tested on)
 - The `waapi-client` package
@@ -64,7 +64,6 @@ Filter on the `rule` column in Excel or any spreadsheet tool to work through one
 
 ## Limitations
 
-Objects that inherit their positioning from a parent are not resolved to the parent's effective settings.
 The name and bus checks only scan the containers listed in CONTAINERS. The empty Event check scans the whole project.
 Only empty-event is an Error. To make another rule fail the exit code, change its severity in the matching check function.
 
