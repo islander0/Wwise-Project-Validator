@@ -30,8 +30,12 @@ if not Path("config.ini").is_file():
         "checking_empty_events = True\n"
         "checking_spaces_in_names = True\n"
         "checking_main_bus = True\n"
-        "checking_no_attenuation = True",
-        encoding="utf-8",
+        "checking_no_attenuation = True\n"
+        "checking_long_opus = True\n"
+        "\n"
+        "[wem_opus_length]\n"
+        "min_duration = 0.2",
+        encoding="utf-8"
     )
 
 config = ConfigParser()
@@ -304,8 +308,8 @@ def validate_project() -> None:
         args = {
             "waql": (
                 f'$ {work_unit_query()} select descendants '
-                'where type = "sound" ' 
-                'and duration.min > 0.2 '
+                'where type = "sound" '
+                f'and duration.min > {float(config["wem_opus_length"]["min_duration"])} '
                 'and conversionFormat = "WEM Opus"'
                 f"{inclusion_flag}"
             )
@@ -538,32 +542,71 @@ def remove_work_units() -> None:
     remove_work_units()
 
 
+def change_opus_min_duration():
+    print("\nCurrently throwing a warning when sound objects are more than "
+          f"{GREEN}{config["wem_opus_length"]["min_duration"]}{RESET} s "
+          f"long and use the {YELLOW}WEM Opus Conversion Settings{RESET}.")
+    
+    new_min_duration = input(
+        "\nType (in seconds) how long you would like the minimum duration to "
+        "be (enter nothing to cancel).\n"
+    )
+
+    if new_min_duration == "":
+        display_settings()
+
+    if not re.fullmatch(r"[0-9]+(\.[0-9]{1,5})?", new_min_duration):
+        print(
+            f"\n{RED}Error: {RESET}Enter a positive whole or decimal number "
+            "with 1 to 5 decimal places."
+        )
+        change_opus_min_duration()
+    elif float(new_min_duration) > 10000:
+        print(f"\n{RED}Error: {RESET}The maximum value is 10000 seconds.")
+        change_opus_min_duration()
+    else:
+        config.set(
+            "wem_opus_length",
+            "min_duration",
+            new_min_duration,
+        )
+        with open("config.ini", "w") as configfile:
+            config.write(configfile)
+
 def display_settings() -> None:
     print(f"\n{BOLD}{RESET}Settings:")
     print(
         f"        {GREEN}1{RESET} = Include project's "
         f"{YELLOW}unchecked objects{RESET} in query:",
-        config.getboolean("validation_settings", "checking_inclusion"),
+        config.getboolean("validation_settings", "checking_inclusion")
     )
     print(
         f"        {GREEN}2{RESET} = Check for empty "
         f"{YELLOW}Events{RESET}:",
-        config.getboolean("validation_settings", "checking_empty_events"),
+        config.getboolean("validation_settings", "checking_empty_events")
     )
     print(
         f"        {GREEN}3{RESET} = Check for spaces in "
         f"{YELLOW}object{RESET} names:",
-        config.getboolean("validation_settings", "checking_spaces_in_names"),
+        config.getboolean("validation_settings", "checking_spaces_in_names")
     )
     print(
         f"        {GREEN}4{RESET} = Check for {YELLOW}objects{RESET} "
         f"routed directly to {YELLOW}Main Bus{RESET}:",
-        config.getboolean("validation_settings", "checking_main_bus"),
+        config.getboolean("validation_settings", "checking_main_bus")
     )
     print(
         f"        {GREEN}5{RESET} = Check for missing "
         f"{YELLOW}Attenuations{RESET}:",
-        config.getboolean("validation_settings", "checking_no_attenuation"),
+        config.getboolean("validation_settings", "checking_no_attenuation")
+    )
+    print(
+        f"        {GREEN}6{RESET} = Check for long SFX using the "
+        f"{YELLOW}WEM Opus Conversion Settings{RESET}:",
+        config.getboolean("validation_settings", "checking_long_opus")
+    )
+    print(
+        f"\t      {GREEN}7{RESET} = Current minimum duration = {config["wem_opus_length"]["min_duration"]} s",
     )
 
     try:
@@ -586,7 +629,7 @@ def display_settings() -> None:
             "and try again: "
         )
         display_settings()
-    elif setting > 5:
+    elif setting > 7:
         print(
             f"\n{RED}Error:{RESET} integer is too big, please press enter "
             "and try again: "
@@ -604,6 +647,11 @@ def display_settings() -> None:
             changed_setting = "checking_main_bus"
         case 5:
             changed_setting = "checking_no_attenuation"
+        case 6:
+            changed_setting = "checking_long_opus"
+        case 7:
+            change_opus_min_duration()
+            display_settings()
         case _:
             display_settings()
     config.set(
