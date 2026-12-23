@@ -129,7 +129,7 @@ def work_unit_query() -> str:
 def validate_project() -> None:
     check_empty_container()
 
-    def create_report_name() -> None:
+    def create_report_name() -> str:
         report_name = input(
             f"{RESET}\nInsert report file name (entering nothing defaults to "
             "'validator_report'): "
@@ -140,18 +140,20 @@ def validate_project() -> None:
         else:
             report_name = f"{report_name}.csv"
 
-        for report in Path("reports").iterdir():
-            if str(report) == f"reports\\{report_name}":
-                print(f"\n{RESET}{report_name} already exists, do you want to overwrite its contents? (y/n)")
-                overwrite = input()
-                if overwrite.lower() == "n" or overwrite.lower() == "no":
-                    create_report_name()
-                elif overwrite.lower() == "y" or overwrite.lower() == "yes":
-                    return report_name
-                else:
-                    print(f"\n{RED}Error: {RESET}Please type 'y' or 'n'.")
-                    create_report_name()
-            
+        if (Path("reports") / report_name).exists():
+            print(
+                f"\n{RESET}{report_name} already exists, do you want to "
+                "overwrite its contents? (y/n)"
+            )
+            overwrite = input()
+            if overwrite.lower() in ("n", "no"):
+                return create_report_name()
+            elif overwrite.lower() in ("y", "yes"):
+                return report_name
+            else:
+                print(f"\n{RED}Error: {RESET}Please type 'y' or 'n'.")
+                return create_report_name()
+
         return report_name
 
     def make_finding(rule, severity, obj, fix) -> dict:
@@ -167,210 +169,120 @@ def validate_project() -> None:
 
         return finding
 
-    def check_empty_events(client) -> list[str]:
-        findings = []
-        inclusion_flag = ""
+    def run_check(client, check) -> list[dict]:
+        query = f"$ {check["source"]} where {check["where"]}"
         if config.getboolean("validation_settings", "checking_inclusion"):
-            inclusion_flag = " and Inclusion = true"
-        args = {
-            "waql": (
-                "$ from type event where childrenCount = 0"
-                f"{inclusion_flag}"
-            )
-        }
-        options = {"return": ["name", "type", "path", "id"]}
-        result = client.call(
-            "ak.wwise.core.object.get", args, options=options
-        )
+            query += " and Inclusion = true"
 
-        for obj in result["return"]:
-            findings.append(
-                make_finding(
-                    "empty-event",
-                    "Error",
-                    obj,
-                    "Add an Action to the Event, or delete it if it is "
-                    "unused.",
-                )
-            )
-        return findings
-
-    def check_spaces_in_names(client) -> list[str]:
-        findings = []
-        inclusion_flag = ""
-        if config.getboolean("validation_settings", "checking_inclusion"):
-            inclusion_flag = " where Inclusion = true"
-        args = {
-            "waql": (
-                f"$ {work_unit_query()} select descendants "
-                'where type != "AudioFileSource"'
-                f"{inclusion_flag}"
-            )
-        }
-        options = {"return": ["name", "type", "path", "id"]}
-        result = client.call(
-            "ak.wwise.core.object.get", args, options=options
-        )
-
-        prev_path = ""
-        for obj in result["return"]:
-            if obj["path"] == prev_path or obj["type"] == "WorkUnit":
-                continue
-            prev_path = obj["path"]
-
-            if re.search(r"\s", obj["name"]):
-                findings.append(
-                    make_finding(
-                        "space-in-name",
-                        "Warning",
-                        obj,
-                        "Rename the object with _, -, or another symbol to "
-                        "remove the space.",
-                    )
-                )
-        return findings
-
-    def check_main_bus(client) -> list[str]:
-        findings = []
-        inclusion_flag = ""
-        if config.getboolean("validation_settings", "checking_inclusion"):
-            inclusion_flag = " and Inclusion = true"
-        args = {
-            "waql": (
-                f"$ {work_unit_query()} select descendants "
-                'where type != "AudioFileSource" and type != "Folder" '
-                f'and outputBus = "Bus:{DEFAULT_BUS_NAME}"'
-                f"{inclusion_flag}"
-            )
-        }
-        options = {"return": ["name", "type", "path", "id"]}
-        result = client.call(
-            "ak.wwise.core.object.get", args, options=options
-        )
-
-        prev_path = ""
-        for obj in result["return"]:
-            if obj["path"] == prev_path:
-                continue
-            prev_path = obj["path"]
-
-            findings.append(
-                make_finding(
-                    "main-bus",
-                    "Warning",
-                    obj,
-                    "Manually assign a bus to the object.",
-                )
-            )
-        return findings
-
-    def check_no_attenuation(client) -> list[str]:
-        findings = []
-        inclusion_flag = ""
-        if config.getboolean("validation_settings", "checking_inclusion"):
-            inclusion_flag = " and Inclusion = true"
-        args = {
-            "waql": (
-                f"$ {work_unit_query()} select descendants "
-                "where ListenerRelativeRouting = true "
-                'and Attenuation = "No Attenuation"'
-                f"{inclusion_flag}"
-            )
-        }
         options = {
-            "return": ["name", "type", "path", "id", "3DSpatialization"]
+            "return": ["name", "type", "path", "id", *check.get("extra", [])]
         }
         result = client.call(
-            "ak.wwise.core.object.get", args, options=options
+            "ak.wwise.core.object.get", {"waql": query}, options=options
         )
 
-        prev_path = ""
+        findings = []
+        seen = set()
         for obj in result["return"]:
-            if obj["path"] == prev_path:
+            if obj["id"] in seen:
                 continue
-            prev_path = obj["path"]
+            seen.add(obj["id"])
 
-            if obj.get("3DSpatialization") in (1, 2):
-                findings.append(
-                    make_finding(
-                        "no-attenuation",
-                        "Warning",
-                        obj,
-                        "Assign an Attenuation ShareSet or set 3D "
-                        "Spatialization to None.",
-                    )
+            if "keep" in check and not check["keep"](obj):
+                continue
+
+            findings.append(
+                make_finding(
+                    check["rule"], check["severity"], obj, check["fix"]
                 )
+            )
         return findings
 
-    def check_short_opus(client) -> list[str]:
-        findings = []
-        inclusion_flag = ""
-        if config.getboolean("validation_settings", "checking_inclusion"):
-            inclusion_flag = " and Inclusion = true"
-        args = {
-            "waql": (
-                f'$ {work_unit_query()} select descendants '
-                'where type = "sound" '
-                f'and duration.min <= {float(config["sound_duration"]["opus_min_duration"])} '
+    descendants = f"{work_unit_query()} select descendants"
+    opus_min = config.getfloat("sound_duration", "opus_min_duration")
+    kill_max = config.getfloat(
+        "sound_duration", "long_kill_voice_max_duration"
+    )
+
+    checks = [
+        {
+            "setting": "checking_empty_events",
+            "rule": "empty-event",
+            "severity": "Error",
+            "source": "from type event",
+            "where": "childrenCount = 0",
+            "fix": (
+                "Add an Action to the Event, or delete it if it is unused."
+            ),
+        },
+        {
+            "setting": "checking_spaces_in_names",
+            "rule": "space-in-name",
+            "severity": "Warning",
+            "source": descendants,
+            "where": 'type != "AudioFileSource" and type != "WorkUnit"',
+            "keep": lambda obj: re.search(r"\s", obj["name"]),
+            "fix": (
+                "Rename the object with _, -, or another symbol to remove "
+                "the space."
+            ),
+        },
+        {
+            "setting": "checking_main_bus",
+            "rule": "main-bus",
+            "severity": "Warning",
+            "source": descendants,
+            "where": (
+                'type != "AudioFileSource" and type != "Folder" '
+                f'and outputBus = "Bus:{DEFAULT_BUS_NAME}"'
+            ),
+            "fix": "Manually assign a bus to the object.",
+        },
+        {
+            "setting": "checking_no_attenuation",
+            "rule": "no-attenuation",
+            "severity": "Warning",
+            "source": descendants,
+            "where": (
+                "ListenerRelativeRouting = true "
+                'and Attenuation = "No Attenuation"'
+            ),
+            "extra": ["3DSpatialization"],
+            "keep": lambda obj: obj.get("3DSpatialization") in (1, 2),
+            "fix": (
+                "Assign an Attenuation ShareSet or set 3D Spatialization "
+                "to None."
+            ),
+        },
+        {
+            "setting": "checking_short_opus",
+            "rule": "short-opus",
+            "severity": "Warning",
+            "source": descendants,
+            "where": (
+                f'type = "sound" and duration.min <= {opus_min} '
                 'and conversionFormat = "WEM Opus"'
-                f"{inclusion_flag}"
-            )
-        }
-        options = {"return": ["name", "type", "path", "id"]}
-        result = client.call(
-            "ak.wwise.core.object.get", args, options=options
-        )
-
-        prev_path = ""
-        for obj in result["return"]:
-            if obj["path"] == prev_path:
-                continue
-            prev_path = obj["path"]
-
-            findings.append(
-                make_finding(
-                    "short-opus",
-                    "Warning",
-                    obj,
-                    "Change the Conversion Settings of the Sound to something other than WEM Opus."
-                )
-            )
-        return findings
-
-    def check_long_kill_voice(client) -> list[str]:
-        findings = []
-        inclusion_flag = ""
-        if config.getboolean("validation_settings", "checking_inclusion"):
-            inclusion_flag = " and Inclusion = true"
-        args = {
-            "waql": (
-                f'$ {work_unit_query()} select descendants '
-                'where type = "sound" '
-                f'and duration.max > {float(config["sound_duration"]["long_kill_voice_max_duration"])} '
-                f'and @@BelowThresholdBehavior = 1'
-                f"{inclusion_flag}"
-            )
-        }
-        options = {"return": ["name", "type", "path", "id"]}
-        result = client.call(
-            "ak.wwise.core.object.get", args, options=options
-        )
-
-        prev_path = ""
-        for obj in result["return"]:
-            if obj["path"] == prev_path:
-                continue
-            prev_path = obj["path"]
-
-            findings.append(
-                make_finding(
-                    "long-kill-voice",
-                    "Warning",
-                    obj,
-                    "Shorten the sound, disable looping, or change its Virtual Voice Behavior to something other than Kill voice."
-                )
-            )
-        return findings
+            ),
+            "fix": (
+                "Change the Conversion Settings of the Sound to something "
+                "other than WEM Opus."
+            ),
+        },
+        {
+            "setting": "checking_long_kill_voice",
+            "rule": "long-kill-voice",
+            "severity": "Warning",
+            "source": descendants,
+            "where": (
+                f'type = "sound" and duration.max > {kill_max} '
+                "and @@BelowThresholdBehavior = 1"
+            ),
+            "fix": (
+                "Shorten the sound, disable looping, or change its Virtual "
+                "Voice Behavior to something other than Kill voice."
+            ),
+        },
+    ]
 
     def write_csv(findings, filename) -> None:
         columns = ["rule", "severity", "name", "type", "path", "id", "fix"]
@@ -385,30 +297,9 @@ def validate_project() -> None:
         with WaapiClient() as client:
             findings = []
 
-            if config.getboolean(
-                "validation_settings", "checking_empty_events"
-            ):
-                findings += check_empty_events(client)
-            if config.getboolean(
-                "validation_settings", "checking_spaces_in_names"
-            ):
-                findings += check_spaces_in_names(client)
-            if config.getboolean(
-                "validation_settings", "checking_main_bus"
-            ):
-                findings += check_main_bus(client)
-            if config.getboolean(
-                "validation_settings", "checking_no_attenuation"
-            ):
-                findings += check_no_attenuation(client)
-            if config.getboolean(
-                "validation_settings", "checking_short_opus"
-            ):
-                findings += check_short_opus(client)
-            if config.getboolean(
-                "validation_settings", "checking_long_kill_voice"
-            ):
-                findings += check_long_kill_voice(client)
+            for check in checks:
+                if config.getboolean("validation_settings", check["setting"]):
+                    findings += run_check(client, check)
 
     except (
         CannotConnectToWaapiException,
