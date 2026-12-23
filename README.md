@@ -17,7 +17,7 @@ You can turn each check on or off in the settings, and change both durations.
 
 ## Requirements
 
-- Wwise (min. version: 2021.1.0.7575)
+- Wwise 2021.1+
 - WAAPI enabled in Wwise (Project > User Preferences > Enable Wwise Authoring API). The tool connects to the default address, `ws://127.0.0.1:8080/waapi`
 - Python 3.12 or higher (I developed and tested it on 3.15)
 - The `waapi-client` package
@@ -81,7 +81,6 @@ Filter on the `rule` column in Excel or any spreadsheet tool to work through one
 
 ## Limitations
 
-- The empty Event check scans the whole project, not just the Work Units in the list.
 - The Main Bus check looks for `Master Audio Bus` (before Wwise 2025) or `Main Audio Bus` (2025 and up). If you renamed yours, change `DEFAULT_BUS_NAME` in the script.
 
 ## Project structure
