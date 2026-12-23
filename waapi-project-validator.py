@@ -31,10 +31,12 @@ if not Path("config.ini").is_file():
         "checking_spaces_in_names = True\n"
         "checking_main_bus = True\n"
         "checking_no_attenuation = True\n"
-        "checking_long_opus = True\n"
+        "checking_short_opus = True\n"
+        "checking_long_kill_voice = True\n"
         "\n"
-        "[wem_opus_length]\n"
-        "min_duration = 0.2",
+        "[sound_duration]\n"
+        "opus_min_duration = 0.2\n"
+        "long_kill_voice_max_duration = 2",
         encoding="utf-8"
     )
 
@@ -300,7 +302,7 @@ def validate_project() -> None:
                 )
         return findings
 
-    def check_long_opus(client) -> list[str]:
+    def check_short_opus(client) -> list[str]:
         findings = []
         inclusion_flag = ""
         if config.getboolean("validation_settings", "checking_inclusion"):
@@ -309,7 +311,7 @@ def validate_project() -> None:
             "waql": (
                 f'$ {work_unit_query()} select descendants '
                 'where type = "sound" '
-                f'and duration.min > {float(config["wem_opus_length"]["min_duration"])} '
+                f'and duration.min <= {float(config["sound_duration"]["opus_min_duration"])} '
                 'and conversionFormat = "WEM Opus"'
                 f"{inclusion_flag}"
             )
@@ -327,7 +329,7 @@ def validate_project() -> None:
 
             findings.append(
                 make_finding(
-                    "long-opus",
+                    "short-opus",
                     "Warning",
                     obj,
                     "Change the Conversion Settings of the Sound to something other than WEM Opus."
@@ -335,8 +337,40 @@ def validate_project() -> None:
             )
         return findings
 
-    def check_long_kill(client) -> list[str]:
-        ...
+    def check_long_kill_voice(client) -> list[str]:
+        findings = []
+        inclusion_flag = ""
+        if config.getboolean("validation_settings", "checking_inclusion"):
+            inclusion_flag = " and Inclusion = true"
+        args = {
+            "waql": (
+                f'$ {work_unit_query()} select descendants '
+                'where type = "sound" '
+                f'and duration.max > {float(config["sound_duration"]["long_kill_voice_max_duration"])} '
+                f'and @@BelowThresholdBehavior = 1'
+                f"{inclusion_flag}"
+            )
+        }
+        options = {"return": ["name", "type", "path", "id"]}
+        result = client.call(
+            "ak.wwise.core.object.get", args, options=options
+        )
+
+        prev_path = ""
+        for obj in result["return"]:
+            if obj["path"] == prev_path:
+                continue
+            prev_path = obj["path"]
+
+            findings.append(
+                make_finding(
+                    "long-kill-voice",
+                    "Warning",
+                    obj,
+                    "Shorten the sound, disable looping, or change its Virtual Voice Behavior to something other than Kill voice."
+                )
+            )
+        return findings
 
     def write_csv(findings, filename) -> None:
         columns = ["rule", "severity", "name", "type", "path", "id", "fix"]
@@ -368,9 +402,13 @@ def validate_project() -> None:
             ):
                 findings += check_no_attenuation(client)
             if config.getboolean(
-                "validation_settings", "checking_long_opus"
+                "validation_settings", "checking_short_opus"
             ):
-                findings += check_long_opus(client)
+                findings += check_short_opus(client)
+            if config.getboolean(
+                "validation_settings", "checking_long_kill_voice"
+            ):
+                findings += check_long_kill_voice(client)
 
     except (
         CannotConnectToWaapiException,
@@ -543,32 +581,65 @@ def remove_work_units() -> None:
 
 
 def change_opus_min_duration():
-    print("\nCurrently throwing a warning when sound objects are more than "
-          f"{GREEN}{config["wem_opus_length"]["min_duration"]}{RESET} s "
-          f"long and use the {YELLOW}WEM Opus Conversion Settings{RESET}.")
+    print("\nCurrently throwing a warning when sound objects are less than "
+          f"{YELLOW}{config["sound_duration"]["opus_min_duration"]}{RESET} s "
+          f"long and use the {YELLOW}WEM Opus Conversion Settings{RESET}.\n"
+          f"{BOLD}(Recommended Length: {YELLOW}0.2 {RESET}{BOLD}s){RESET}")
     
-    new_min_duration = input(
+    new_opus_min_duration = input(
         "\nType (in seconds) how long you would like the minimum duration to "
         "be (enter nothing to cancel).\n"
     )
 
-    if new_min_duration == "":
+    if new_opus_min_duration == "":
         display_settings()
 
-    if not re.fullmatch(r"[0-9]+(\.[0-9]{1,5})?", new_min_duration):
+    if not re.fullmatch(r"[0-9]+(\.[0-9]{1,5})?", new_opus_min_duration):
         print(
             f"\n{RED}Error: {RESET}Enter a positive whole or decimal number "
             "with 1 to 5 decimal places."
         )
         change_opus_min_duration()
-    elif float(new_min_duration) > 10000:
+    elif float(new_opus_min_duration) > 10000:
         print(f"\n{RED}Error: {RESET}The maximum value is 10000 seconds.")
         change_opus_min_duration()
     else:
         config.set(
-            "wem_opus_length",
-            "min_duration",
-            new_min_duration,
+            "sound_duration",
+            "opus_min_duration",
+            new_opus_min_duration,
+        )
+        with open("config.ini", "w") as configfile:
+            config.write(configfile)
+
+def change_kill_voice_max_duration():
+    print("\nCurrently throwing a warning when sound objects are more than "
+          f"{YELLOW}{config["sound_duration"]["long_kill_voice_max_duration"]}{RESET} s "
+          f"long and whose {YELLOW}Virtual Voice Behavior{RESET} is set to '{RED}Kill voice{RESET}'.\n"
+          f"{BOLD}(Recommended Length: {YELLOW}2 {RESET}{BOLD}s){RESET}")
+    
+    new_kill_voice_max_duration = input(
+        "\nType (in seconds) how long you would like the minimum duration to "
+        "be (enter nothing to cancel).\n"
+    )
+
+    if new_kill_voice_max_duration == "":
+        display_settings()
+
+    if not re.fullmatch(r"[0-9]+(\.[0-9]{1,5})?", new_kill_voice_max_duration):
+        print(
+            f"\n{RED}Error: {RESET}Enter a positive whole or decimal number "
+            "with 1 to 5 decimal places."
+        )
+        change_kill_voice_max_duration()
+    elif float(new_kill_voice_max_duration) > 10000:
+        print(f"\n{RED}Error: {RESET}The maximum value is 10000 seconds.")
+        change_kill_voice_max_duration()
+    else:
+        config.set(
+            "sound_duration",
+            "long_kill_voice_max_duration",
+            new_kill_voice_max_duration,
         )
         with open("config.ini", "w") as configfile:
             config.write(configfile)
@@ -601,12 +672,20 @@ def display_settings() -> None:
         config.getboolean("validation_settings", "checking_no_attenuation")
     )
     print(
-        f"        {GREEN}6{RESET} = Check for long SFX using the "
+        f"        {GREEN}6{RESET} = Check for short SFX using the "
         f"{YELLOW}WEM Opus Conversion Settings{RESET}:",
-        config.getboolean("validation_settings", "checking_long_opus")
+        config.getboolean("validation_settings", "checking_short_opus")
     )
     print(
-        f"\t      {GREEN}7{RESET} = Current minimum duration = {config["wem_opus_length"]["min_duration"]} s",
+        f"\t      {GREEN}7{RESET} = Current minimum duration = {YELLOW}{config["sound_duration"]["opus_min_duration"]}{RESET} s",
+    )
+    print(
+        f"        {GREEN}8{RESET} = Check for long SFX whose "
+        f"{YELLOW}Virtual Voice Behavior{RESET} is set to {RED}Kill voice{RESET}:",
+        config.getboolean("validation_settings", "checking_long_kill_voice")
+    )
+    print(
+        f"\t      {GREEN}9{RESET} = Current maximum duration = {YELLOW}{config["sound_duration"]["long_kill_voice_max_duration"]}{RESET} s",
     )
 
     try:
@@ -629,7 +708,7 @@ def display_settings() -> None:
             "and try again: "
         )
         display_settings()
-    elif setting > 7:
+    elif setting > 9:
         print(
             f"\n{RED}Error:{RESET} integer is too big, please press enter "
             "and try again: "
@@ -648,12 +727,18 @@ def display_settings() -> None:
         case 5:
             changed_setting = "checking_no_attenuation"
         case 6:
-            changed_setting = "checking_long_opus"
+            changed_setting = "checking_short_opus"
         case 7:
             change_opus_min_duration()
             display_settings()
+        case 8:
+            changed_setting = "checking_long_kill_voice"
+        case 9:
+            change_kill_voice_max_duration()
+            display_settings()
         case _:
             display_settings()
+
     config.set(
         "validation_settings",
         changed_setting,
